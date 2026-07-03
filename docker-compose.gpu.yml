@@ -1,0 +1,62 @@
+# GPU override for the Email Knowledge Base stack.
+#
+# The base docker-compose.yml runs everything on CPU (portable, no GPU needed).
+# This override layers ONLY the GPU-specific deltas on top: it builds the images
+# with the CUDA torch wheel, turns on FP16, and reserves the NVIDIA GPU for the
+# services that run models (api, ingest, ollama). Everything else — services,
+# ports, volumes, other env — is inherited from the base file, so there is no
+# duplication to keep in sync.
+#
+# Usage:
+#   CPU (default):
+#     docker compose up -d --build
+#   GPU:
+#     docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build
+#     docker compose -f docker-compose.yml -f docker-compose.gpu.yml run --rm ingest ingest-all
+#
+# Prereqs: NVIDIA driver + NVIDIA Container Toolkit enabled in Docker Desktop.
+# Verify: docker run --rm --gpus all nvidia/cuda:12.4.0-base-ubuntu22.04 nvidia-smi
+#
+# Note: the api/ingest image tag is shared with the CPU build, so switch modes
+# with --build to rebuild the correct torch variant. On <8 GB VRAM, drop the
+# EMBED_USE_FP16 overrides below to keep embed/rerank on CPU and give the LLM the GPU.
+
+services:
+  api:
+    build:
+      context: .
+      args:
+        TORCH_INDEX: https://download.pytorch.org/whl/cu121
+    environment:
+      EMBED_USE_FP16: "true"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+  ingest:
+    build:
+      context: .
+      args:
+        TORCH_INDEX: https://download.pytorch.org/whl/cu121
+    environment:
+      EMBED_USE_FP16: "true"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+  ollama:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
